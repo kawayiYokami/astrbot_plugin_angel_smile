@@ -6,12 +6,14 @@ from astrbot_plugin_angel_smile.tests._bootstrap import install_fake_astrbot
 
 install_fake_astrbot()
 
-from astrbot.core.message.components import Image, Plain  # noqa: E402
 from astrbot_plugin_angel_smile.services.render import (  # noqa: E402
     StickerImage,
     StickerRenderer,
     register_sticker_component,
 )
+from astrbot_plugin_angel_smile.tools.steal_meme import MemeIngestTool  # noqa: E402
+
+from astrbot.core.message.components import Image, Plain  # noqa: E402
 
 
 class _FakeStorage:
@@ -143,15 +145,42 @@ class RenderTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertIn("无语", prompt)
         self.assertNotIn("分类", prompt)
 
-    async def test_prompt_injection_empty(self):
+    async def test_prompt_injection_empty_returns_empty_string(self):
+        """库空时不注入任何内容，调用方据此跳过追加。"""
+
         class EmptyStorage:
             def get_available_meme_names(self):
                 return []
 
         renderer = StickerRenderer(storage=EmptyStorage())
+
+        self.assertEqual(renderer.build_prompt_injection(), "")
+
+    async def test_prompt_injection_is_byte_stable_across_calls(self):
+        """表情库不变时输出逐字节相同，避免每轮请求改写提示词尾部。"""
+        renderer = StickerRenderer(storage=_FakeStorage())
+
+        self.assertEqual(
+            renderer.build_prompt_injection(),
+            renderer.build_prompt_injection(),
+        )
+
+    async def test_prompt_injection_states_output_consequence(self):
+        """提示词必须交代发出去之后用户看到什么，否则模型会自己加解释。"""
+        renderer = StickerRenderer(storage=_FakeStorage())
         prompt = renderer.build_prompt_injection()
 
-        self.assertIn("没有可用 meme", prompt)
+        self.assertIn("半角", prompt)
+        self.assertIn("原样出现在群里", prompt)
+        self.assertIn("图本身就是那句话", prompt)
+
+    async def test_tool_description_has_no_meme_names(self):
+        """工具描述讲入库这件事本身；名字清单留在提示里，不进工具定义。"""
+        tool = MemeIngestTool()
+
+        self.assertNotIn("坏笑", tool.description)
+        self.assertNotIn("无语", tool.description)
+        self.assertIn("发送贴纸不需要调用任何工具", tool.description)
 
 
 class StripStickerTokensTestCase(unittest.TestCase):

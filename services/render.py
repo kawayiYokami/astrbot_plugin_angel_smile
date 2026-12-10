@@ -103,43 +103,31 @@ class StickerRenderer:
     def __init__(self, storage):
         self.storage = storage
 
-    def build_prompt_injection(self) -> str:
-        """Build the prompt text to inject into system prompt.
+    def build_prompt_injection(self, max_stickers: int = 1) -> str:
+        """构造追加到系统提示末尾的 `<贴纸>` 块。
 
-        Lists available meme names directly. No category/description structure.
+        输出只由表情名清单与数量上限决定，两者不变时字节相同——可变部分
+        留在提示末尾，前面整段提示词与工具定义都能命中缓存。
+
+        没有可用贴纸名时返回空串：没有名字就没有可指导的内容，整块不注入。
         """
         names = self.storage.get_available_meme_names()
         if not names:
-            return (
-                "当前没有可用 meme。\n"
-                "如果上下文里有适合做贴纸的图片路径，可以调用 `meme` 工具收入库存。"
-            )
+            return ""
         name_list = "、".join(names)
-        # 从真实可用名字里挑前 3 个做示例，避免出现"meme名/贴纸名"等占位符让弱模型照抄
-        examples = "  ".join(f":{n}:" for n in names[:3])
+        example = f":{names[0]}:"
         return (
-            f"当前可用 meme：{name_list}。\n"
-            "如果你要发送贴纸，请直接在回答正文中写贴纸格式，名字必须从上面的清单里挑。\n"
-            f"示例：{examples}\n"
-            "错误写法：`:meme名:`、`:贴纸名:`、`:<名字>:`（这些都是占位符，不要照抄字面）。\n"
-            "不要编造不存在的 meme 名，也不要调用工具查询列表。\n"
-            "只有当你需要把当前看到的图片收进贴纸库时，才调用 `meme` 工具。"
-        )
-
-    def build_tool_description(self) -> str:
-        """Build the meme tool description including available meme list."""
-        names = self.storage.get_available_meme_names()
-        if names:
-            name_list = "、".join(names)
-            return (
-                f"把图片收入贴纸库。当前可用 meme：{name_list}。\n"
-                "聊天时如需发送贴纸，直接输出 :meme名:，例如 :坏笑:。\n"
-                "不要调用本工具查询列表；只有需要新增贴纸库存时才调用。\n"
-                "参数：emotion 为贴纸名，path 为图片路径。"
-            )
-        return (
-            "把图片收入贴纸库。当前没有可用 meme。\n"
-            "参数：emotion 为贴纸名，path 为图片路径。"
+            "<贴纸>\n"
+            f"贴纸是表情图片。要发贴纸，就在回复正文里写半角冒号包住名字，例如 {example}\n"
+            f"可用贴纸名：{name_list}\n"
+            f"发出去之后，群里看到的是那张图，不是 {example} 这几个字；正文其余部分照常显示，位置不变。\n"
+            "冒号要半角。写成全角、或者名字不在清单里，那几个字会原样出现在群里。\n"
+            "不要在图片前后解释你发了什么，图本身就是那句话。\n"
+            "什么时候配：闲聊、语气里有明确情绪（吐槽、委屈、得意、看戏）时配一个。"
+            "讲步骤、报进度、写代码、处理正事时不配。\n"
+            f"每条回复最多 {max_stickers} 个。名字只能取自上面那行，清单外的写法不会变成图片，"
+            "也不要自己拼一个。\n"
+            "</贴纸>"
         )
 
     async def _build_image(self, path: Path, sticker_style: bool):
@@ -191,9 +179,7 @@ class StickerRenderer:
             logger.warning(f"AngelSmile: 剥离贴纸标记失败: {exc}")
             return text
 
-    async def render_text(
-        self, text: str, sticker_style: bool = False
-    ) -> List:
+    async def render_text(self, text: str, sticker_style: bool = False) -> List:
         """Replace :meme_name: tokens with Image components.
 
         Args:

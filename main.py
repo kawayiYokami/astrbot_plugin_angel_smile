@@ -22,7 +22,7 @@ from .tools.steal_meme import MemeIngestTool
     "astrbot_plugin_angel_smile",
     "OpenAI",
     "天使之笑：允许 LLM 在回答中插入表情包，并支持自动偷取表情包入库。",
-    "2.4.3",
+    "2.4.4",
 )
 class AngelSmilePlugin(Star):
     def __init__(self, context: Context, config: dict | None = None):
@@ -74,29 +74,13 @@ class AngelSmilePlugin(Star):
     @filter.on_llm_request()
     async def on_llm_req(self, event: AstrMessageEvent, req: ProviderRequest):
         _ = event
-        prompt_injection = self.renderer.build_prompt_injection()
-
-        # Update tool description dynamically with current meme list
-        self.meme_tool.description = self.renderer.build_tool_description()
-
-        instruction_prompt = f"""
-<表情贴纸>
-使用方式：直接写贴纸格式，贴纸名必须来自下方"可用贴纸清单"。
-错误写法：`:meme名:`、`:贴纸名:`、`:<名字>:`、`:{{名字}}:`（这些都是占位符，不要照抄字面）。
-
-其他规则：
-1. 每条消息最多使用 {self.config.get("max_stickers_per_message", 1)} 个表情包
-2. 使用贴纸请克制，仅在闲聊，感情强烈时才使用
-3. 执行任务、给出步骤、写代码、处理严肃问题时，不要使用表情包
-4. 禁止贴纸格式前后加括号
-5. 禁止在贴纸格式内部加贴纸名以外的任何辅助文本
-6. 调用 `send_message_to_user` 工具发送消息时，不要在文本里写贴纸格式——该工具不解析贴纸，贴纸会原样显示成 `:名字:` 文本。贴纸只能写在正常回答正文里（也就是你不调用该工具、直接输出的那种回复）
-
-可用贴纸清单：
-
-{prompt_injection}
-</表情贴纸>
-"""
+        # 工具描述固定在 MemeIngestTool 里，这里不再每轮改写：工具定义位于
+        # 请求体最前段，每轮一改就整段前缀缓存失效，代价远大于省下的那点信息。
+        instruction_prompt = self.renderer.build_prompt_injection(
+            max_stickers=self.config.get("max_stickers_per_message", 1)
+        )
+        if not instruction_prompt:
+            return
         req.system_prompt = f"{req.system_prompt or ''}\n\n{instruction_prompt}"
 
     @filter.on_using_llm_tool()
